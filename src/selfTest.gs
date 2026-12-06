@@ -3,6 +3,7 @@
 
 function runSelfTests() {
     testQuietWindowBasics();
+    testQuietReleaseLead();
     testCandidateBasics();
     testUrlBuild();
     testQuietCandidateSelection();
@@ -19,6 +20,7 @@ function selfTestConfig(overrides) {
         quietHoursEnabled: true,
         quietHoursStart: 0,
         quietHoursEnd: 6,
+        quietReleaseLeadMinutes: CONFIG.quietReleaseLeadMinutes,
         maxNotificationAgeHours: 24,
         p2pquakeApiUrl: "https://api.p2pquake.net/v2/jma/quake?limit=1",
         p2pquakeLimit: 10,
@@ -123,6 +125,101 @@ function testQuietWindowBasics() {
         String(beforeMidnight.windowStart) === String(afterMidnight.windowStart),
         "同じ夜の静穏時間は同じ開始時刻になる"
     );
+}
+
+function testQuietReleaseLead() {
+    const context = selfTestContext();
+    const config = selfTestConfig();
+    const window = quietWindowFor("2026/11/23 03:00:00", config);
+    const batch = {
+        windowStart: window.windowStart,
+        windowEnd: window.windowEnd,
+        candidate: {
+            eventId: "quiet-lead",
+            earthquakeTime: "2026/11/23 03:00:00",
+            hypocenterName: "東京湾",
+            maxScale: 45,
+            dedupeKey: "2026/11/23 03:00:00|東京湾",
+        },
+    };
+
+    // 終了時刻（6:00）の15分前より前は解放しない
+    let state = createEmptyState();
+    state.quietBatch = batch;
+    let targets = selectNotificationTargets(
+        [],
+        state,
+        config,
+        selfTestNow("2026/11/23 05:44:00"),
+        context
+    );
+    assert(targets.length === 0, "終了15分前より前は静穏バッチを解放しない");
+    assert(!!state.quietBatch, "終了15分前より前は静穏バッチを保持する");
+
+    // 終了時刻の15分前から解放する
+    targets = selectNotificationTargets(
+        [],
+        state,
+        config,
+        selfTestNow("2026/11/23 05:45:00"),
+        context
+    );
+    assert(targets.length === 1, "終了15分前から静穏バッチを解放する");
+
+    // 設定値が0なら従来どおり終了時刻まで解放しない
+    const noLead = selfTestConfig({ quietReleaseLeadMinutes: 0 });
+    state = createEmptyState();
+    state.quietBatch = batch;
+    targets = selectNotificationTargets(
+        [],
+        state,
+        noLead,
+        selfTestNow("2026/11/23 05:59:00"),
+        context
+    );
+    assert(targets.length === 0, "解放リード0分なら終了前は解放しない");
+
+    targets = selectNotificationTargets(
+        [],
+        state,
+        noLead,
+        selfTestNow("2026/11/23 06:00:00"),
+        context
+    );
+    assert(targets.length === 1, "解放リード0分なら終了時刻に解放する");
+
+    // 日をまたぐ時間帯（22〜6時）でも、翌朝の終了15分前から解放する
+    const wrapping = selfTestConfig({ quietHoursStart: 22, quietHoursEnd: 6 });
+    const wrapWindow = quietWindowFor("2026/11/23 23:00:00", wrapping);
+    state = createEmptyState();
+    state.quietBatch = {
+        windowStart: wrapWindow.windowStart,
+        windowEnd: wrapWindow.windowEnd,
+        candidate: {
+            eventId: "quiet-lead-wrap",
+            earthquakeTime: "2026/11/23 23:00:00",
+            hypocenterName: "東京湾",
+            maxScale: 45,
+            dedupeKey: "2026/11/23 23:00:00|東京湾",
+        },
+    };
+    targets = selectNotificationTargets(
+        [],
+        state,
+        wrapping,
+        selfTestNow("2026/11/24 05:44:00"),
+        context
+    );
+    assert(targets.length === 0, "日跨ぎ静穏時間は終了15分前より前なら解放しない");
+
+    targets = selectNotificationTargets(
+        [],
+        state,
+        wrapping,
+        selfTestNow("2026/11/24 05:45:00"),
+        context
+    );
+    assert(targets.length === 1, "日跨ぎ静穏時間も終了15分前から解放する");
 }
 
 function testCandidateBasics() {

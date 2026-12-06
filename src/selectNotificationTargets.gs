@@ -4,6 +4,7 @@ function selectNotificationTargets(events, state, config, now, context) {
     const nowDate = now instanceof Date ? now : new Date();
     const candidatesByTime = {};
     const quietCandidates = [];
+    const namedBelowScaleTimes = {};
     let quietTarget = null;
 
     for (const event of events) {
@@ -20,6 +21,16 @@ function selectNotificationTargets(events, state, config, now, context) {
         }
 
         const candidate = built.candidate;
+
+        // 通常時間帯で、同じ発生時刻の震源地あり続報が通知条件未満でも
+        // 届いていれば、後からUNKNOWNとして通知しないよう保留を解除する
+        if (
+            candidate.hypocenterName !== "UNKNOWN" &&
+            candidate.maxScale < config.notifyScale &&
+            !quietWindowFor(candidate.earthquakeTime, config)
+        ) {
+            namedBelowScaleTimes[candidate.earthquakeTime] = true;
+        }
 
         if (candidate.maxScale < config.notifyScale) {
             logRoutine(
@@ -186,8 +197,8 @@ function selectNotificationTargets(events, state, config, now, context) {
         }
     }
 
-    // 静穏時間帯が終了していれば、保留していた1件を解放待ちへ移す
-    if (!quietTarget && batch && quietBatchHasEnded(batch, nowDate)) {
+    // 静穏時間帯が終了に近づいたら（既定は終了15分前から）、保留していた1件を解放待ちへ移す
+    if (!quietTarget && batch && quietBatchReleasable(batch, nowDate, config)) {
         const completedThrough = state.quietCompletedThrough;
 
         if (completedThrough && compareTimes(batch.windowEnd, completedThrough) <= 0) {
@@ -399,6 +410,25 @@ function selectNotificationTargets(events, state, config, now, context) {
         const pending = state.pendingUnknown[earthquakeTime];
 
         if (state.notifiedByTime[earthquakeTime]) {
+            delete state.pendingUnknown[earthquakeTime];
+            markStateChanged(state);
+            continue;
+        }
+
+        // 通知条件未満でも同じ発生時刻の震源地あり続報が届いていれば、
+        // 元のUNKNOWN保留は不要なので削除する
+        if (namedBelowScaleTimes[earthquakeTime]) {
+            logRoutine(
+                context,
+                candidateFromPendingUnknown(earthquakeTime, pending) || {
+                    earthquakeTime: earthquakeTime,
+                    hypocenterName: "UNKNOWN",
+                    maxScale: 0,
+                    dedupeKey: earthquakeTime + "|UNKNOWN",
+                },
+                LOG_MESSAGES.skipScale,
+                "named_followup_below_scale"
+            );
             delete state.pendingUnknown[earthquakeTime];
             markStateChanged(state);
             continue;

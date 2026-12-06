@@ -3,7 +3,7 @@
 // 地震確認トリガーの実行間隔（分）。GAS で指定できる値は 1 / 5 / 10 / 15 / 30
 // P2PQuake は Cloudflare のレート制限（HTTP 429 / error 1015）を返すことがあり、
 // GAS は共有IPからアクセスするため短い間隔ほど巻き込まれやすい
-const CHECK_INTERVAL_MINUTES = 10;
+const CHECK_INTERVAL_MINUTES = 15;
 
 const CONFIG = {
     // 通知する震度の下限（P2PQuakeのmaxScaleコード）は NOTIFY_SCALE で必須設定する
@@ -13,9 +13,11 @@ const CONFIG = {
     quietHoursEnabled: true,
     quietHoursStart: 0,
     quietHoursEnd: 6,
+    // 静穏時間帯の候補を終了時刻の何分前から解放するか（0なら終了時刻ちょうど）
+    quietReleaseLeadMinutes: 15,
     // P2PQuakeから取得する件数（1件だけだと通知対象を見落とす）
     p2pquakeLimit: 10,
-    // 1時間あたりの想定実行回数（CHECK_INTERVAL_MINUTES から算出。10分なら6）
+    // 1時間あたりの想定実行回数（CHECK_INTERVAL_MINUTES から算出。15分なら4）
     expectedRunsPerHour: Math.round(60 / CHECK_INTERVAL_MINUTES),
     // 地震発生からこの時間を超えた情報は通知しない（長期間停止後の誤通知防止）
     maxNotificationAgeHours: 24,
@@ -102,6 +104,7 @@ const PROPERTY_KEYS = {
     quietHoursEnabled: "QUIET_HOURS_ENABLED",
     quietHoursStart: "QUIET_HOURS_START",
     quietHoursEnd: "QUIET_HOURS_END",
+    quietReleaseLeadMinutes: "QUIET_RELEASE_LEAD_MINUTES",
     maxNotificationAgeHours: "MAX_NOTIFICATION_AGE_HOURS",
     logRetentionDays: "LOG_RETENTION_DAYS",
     allowBaselineWithTriggers: "ALLOW_BASELINE_WITH_TRIGGERS",
@@ -198,6 +201,22 @@ function loadConfig(properties) {
         throw new Error(ERROR_MESSAGES.quietHoursSame);
     }
 
+    const quietReleaseLeadMinutes = readIntegerProperty(
+        properties,
+        PROPERTY_KEYS.quietReleaseLeadMinutes,
+        CONFIG.quietReleaseLeadMinutes
+    );
+
+    // 静穏時間の長さ以上にすると、静穏時間の開始と同時に解放されてしまう
+    const quietWindowMinutes = ((quietHoursEnd - quietHoursStart + 24) % 24) * 60;
+
+    if (
+        quietReleaseLeadMinutes < 0 ||
+        (quietHoursEnabled && quietReleaseLeadMinutes >= quietWindowMinutes)
+    ) {
+        throw new Error(ERROR_MESSAGES.quietReleaseLeadInvalid);
+    }
+
     const maxNotificationAgeHours = readIntegerProperty(
         properties,
         PROPERTY_KEYS.maxNotificationAgeHours,
@@ -241,6 +260,7 @@ function loadConfig(properties) {
         quietHoursEnabled: quietHoursEnabled,
         quietHoursStart: quietHoursStart,
         quietHoursEnd: quietHoursEnd,
+        quietReleaseLeadMinutes: quietReleaseLeadMinutes,
         maxNotificationAgeHours: maxNotificationAgeHours,
         p2pquakeApiUrl: p2pquakeApiUrl,
         p2pquakeLimit: CONFIG.p2pquakeLimit,

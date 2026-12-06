@@ -393,6 +393,7 @@ const gas = new Function(
             "selectNotificationTargets",
             "connectivityCheck",
             "setupCheck",
+            "setupTriggers",
             "fingerprintError",
             "initializeNotificationBaseline",
             "cleanupLogs",
@@ -649,16 +650,49 @@ test("メイン処理: フォーム複製・送信・状態保存・再実行で
     assert.equal(world.copiedFormNames.length, 1);
 });
 
-test("フォーム名: 震源地だけを使う（不明は震源不明）", () => {
+test("フォーム名: 震源地と発生時刻を決定的に含める", () => {
     resetWorld();
     const { config } = currentState();
 
-    const named = gas.buildFormName("天草灘", config);
-    assert.equal(named, "安否確認 天草灘");
+    const named = gas.buildFormName("天草灘", "2026/12/06 12:34:56", config);
+    assert.equal(named, "安否確認 天草灘 2026/12/06 12:34:56");
 
-    const unknown = gas.buildFormName("UNKNOWN", config);
-    assert.equal(unknown, "安否確認 震源不明");
+    // 同じ地震の再実行では、APIの文字列でも Date でも同じ名前になる
+    const rerun = gas.buildFormName(
+        "天草灘",
+        new Date("2026-12-06T03:34:56Z"),
+        config
+    );
+    assert.equal(rerun, named);
+
+    // 同じ震源地でも発生時刻が違えば別の名前になる
+    const other = gas.buildFormName("天草灘", "2026/12/06 12:35:00", config);
+    assert.notEqual(other, named);
+
+    const unknown = gas.buildFormName("UNKNOWN", "2026/12/06 12:34:56", config);
+    assert.equal(unknown, "安否確認 震源不明 2026/12/06 12:34:56");
     assert.equal(unknown.indexOf("UNKNOWN"), -1);
+});
+
+test("フォーム名: 過去の同じ震源地のフォームを再利用しない", () => {
+    resetWorld();
+    const eventTime = daytimeEventTime();
+    world.earthquakeResponse = [testEvent(eventTime, "東京湾", 45)];
+
+    const { config } = currentState();
+    const oldName = gas.buildFormName("東京湾", "2020/01/01 00:00:00", config);
+    registerDriveFile("old-form", oldName, MimeType.GOOGLE_FORMS);
+
+    gas.checkAndNotifyEarthquake();
+
+    assert.equal(world.copiedFormNames.length, 1);
+    assert.ok(
+        world.sentMessages[0].indexOf("https://forms.example/old-form") === -1
+    );
+
+    const { state } = currentState();
+    assert.notEqual(state.forms[eventTime].formId, "old-form");
+    assert.equal(state.forms[eventTime].formName, world.copiedFormNames[0]);
 });
 
 test("コピー直後に中断しても、同じ名前のフォームを再利用する", () => {
@@ -667,7 +701,7 @@ test("コピー直後に中断しても、同じ名前のフォームを再利�
     world.earthquakeResponse = [testEvent(eventTime, "東京湾", 45)];
 
     const { config } = currentState();
-    const formName = gas.buildFormName("東京湾", config);
+    const formName = gas.buildFormName("東京湾", eventTime, config);
     registerDriveFile("orphan-form", formName, MimeType.GOOGLE_FORMS);
 
     gas.checkAndNotifyEarthquake();
@@ -796,6 +830,18 @@ test("ヘルスチェック: ロックが取れない場合は記録せずカウ
 
     assert.equal(world.sheets["ヘルスチェック"], undefined);
     assert.equal(world.properties.HEALTH_SUCCESS_COUNT, "10");
+});
+
+test("設定: 地震確認の既定間隔は15分で、毎時4回として記録する", () => {
+    resetWorld();
+
+    assert.equal(gas.CHECK_INTERVAL_MINUTES, 15);
+
+    const config = gas.loadConfig(properties);
+    assert.equal(config.expectedRunsPerHour, 4);
+
+    gas.setupTriggers();
+    assert.equal(world.properties.TRIGGER_CHECK_INTERVAL_MINUTES, "15");
 });
 
 test("設定: NOTIFY_SCALE 未設定はエラーにする", () => {
@@ -977,6 +1023,170 @@ test("静穏時間は QUIET_HOURS_ENABLED=false で無効にできる", () => {
     assert.equal(state.quietRelease, null);
 });
 
+test("静穏バッチは終了15分前から解放する", () => {
+    resetWorld();
+    const config = gas.loadConfig(properties);
+    const context = gas.getExecutionContext(config, properties);
+    const state = gas.createEmptyState();
+    const today = Utilities.formatDate(new Date(), "Asia/Tokyo", "yyyy/MM/dd");
+    const start = Utilities.parseDate(
+        today + " 00:00:00",
+        "Asia/Tokyo",
+        "yyyy/MM/dd HH:mm:ss"
+    );
+    const end = new Date(start.getTime() + 6 * 60 * 60 * 1000);
+    const eventTime = today + " 03:00:00";
+
+    state.quietBatch = {
+        windowStart: start.toISOString(),
+        windowEnd: end.toISOString(),
+        candidate: {
+            earthquakeTime: eventTime,
+            hypocenterName: "東京湾",
+            maxScale: 45,
+            dedupeKey: eventTime + "|東京湾",
+        },
+    };
+
+    const before = gas.selectNotificationTargets(
+        [],
+        state,
+        config,
+        Utilities.parseDate(today + " 05:44:00", "Asia/Tokyo", "yyyy/MM/dd HH:mm:ss"),
+        context
+    );
+
+    assert.equal(before.length, 0);
+    assert.ok(state.quietBatch);
+
+    const at = gas.selectNotificationTargets(
+        [],
+        state,
+        config,
+        Utilities.parseDate(today + " 05:45:00", "Asia/Tokyo", "yyyy/MM/dd HH:mm:ss"),
+        context
+    );
+
+    assert.equal(at.length, 1);
+    assert.equal(at[0].quietWindowEnd, end.toISOString());
+    assert.ok(state.quietRelease);
+});
+
+test("静穏バッチの解放リードは QUIET_RELEASE_LEAD_MINUTES=0 で従来動作に戻せる", () => {
+    resetWorld();
+    world.properties.QUIET_RELEASE_LEAD_MINUTES = "0";
+    const config = gas.loadConfig(properties);
+    const context = gas.getExecutionContext(config, properties);
+    const state = gas.createEmptyState();
+    const today = Utilities.formatDate(new Date(), "Asia/Tokyo", "yyyy/MM/dd");
+    const start = Utilities.parseDate(
+        today + " 00:00:00",
+        "Asia/Tokyo",
+        "yyyy/MM/dd HH:mm:ss"
+    );
+    const end = new Date(start.getTime() + 6 * 60 * 60 * 1000);
+    const eventTime = today + " 03:00:00";
+
+    assert.equal(config.quietReleaseLeadMinutes, 0);
+
+    state.quietBatch = {
+        windowStart: start.toISOString(),
+        windowEnd: end.toISOString(),
+        candidate: {
+            earthquakeTime: eventTime,
+            hypocenterName: "東京湾",
+            maxScale: 45,
+            dedupeKey: eventTime + "|東京湾",
+        },
+    };
+
+    let targets = gas.selectNotificationTargets(
+        [],
+        state,
+        config,
+        Utilities.parseDate(today + " 05:59:00", "Asia/Tokyo", "yyyy/MM/dd HH:mm:ss"),
+        context
+    );
+
+    assert.equal(targets.length, 0);
+    assert.ok(state.quietBatch);
+
+    targets = gas.selectNotificationTargets(
+        [],
+        state,
+        config,
+        end,
+        context
+    );
+
+    assert.equal(targets.length, 1);
+});
+
+test("設定: QUIET_RELEASE_LEAD_MINUTES は0以上かつ静穏時間の長さ未満", () => {
+    resetWorld();
+    world.properties.QUIET_RELEASE_LEAD_MINUTES = "-1";
+    assert.throws(
+        () => gas.loadConfig(properties),
+        /QUIET_RELEASE_LEAD_MINUTES/
+    );
+
+    world.properties.QUIET_RELEASE_LEAD_MINUTES = "360";
+    assert.throws(
+        () => gas.loadConfig(properties),
+        /QUIET_RELEASE_LEAD_MINUTES/
+    );
+});
+
+test("静穏バッチの早期解放後、同時間帯のより強い続報で置き換える", () => {
+    resetWorld();
+    const config = gas.loadConfig(properties);
+    const context = gas.getExecutionContext(config, properties);
+    const state = gas.createEmptyState();
+    const today = Utilities.formatDate(new Date(), "Asia/Tokyo", "yyyy/MM/dd");
+    const start = Utilities.parseDate(
+        today + " 00:00:00",
+        "Asia/Tokyo",
+        "yyyy/MM/dd HH:mm:ss"
+    );
+    const end = new Date(start.getTime() + 6 * 60 * 60 * 1000);
+    const oldEventTime = today + " 03:00:00";
+    const lateEventTime = today + " 05:48:00";
+
+    state.quietBatch = {
+        windowStart: start.toISOString(),
+        windowEnd: end.toISOString(),
+        candidate: {
+            earthquakeTime: oldEventTime,
+            hypocenterName: "東京湾",
+            maxScale: 45,
+            dedupeKey: oldEventTime + "|東京湾",
+        },
+    };
+
+    const released = gas.selectNotificationTargets(
+        [],
+        state,
+        config,
+        Utilities.parseDate(today + " 05:45:00", "Asia/Tokyo", "yyyy/MM/dd HH:mm:ss"),
+        context
+    );
+
+    assert.equal(released.length, 1);
+    assert.ok(state.quietRelease);
+
+    const replaced = gas.selectNotificationTargets(
+        [testEvent(lateEventTime, "茨城県沖", 50)],
+        state,
+        config,
+        Utilities.parseDate(today + " 05:50:00", "Asia/Tokyo", "yyyy/MM/dd HH:mm:ss"),
+        context
+    );
+
+    assert.equal(replaced.length, 1);
+    assert.equal(replaced[0].earthquakeTime, lateEventTime);
+    assert.equal(state.quietRelease.candidate.hypocenterName, "茨城県沖");
+});
+
 test("静穏バッチ解放後、同じ実行で次の時間帯を取り込める", () => {
     resetWorld();
     world.properties.MAX_NOTIFICATION_AGE_HOURS = "168";
@@ -1123,6 +1333,60 @@ test("通常時間帯: 保留期限切れの回に続報が来たら震源地あ
     assert.equal(secondTargets.length, 1);
     assert.equal(secondTargets[0].hypocenterName, "宮古島");
     assert.equal(secondTargets[0].maxScale, 30);
+});
+
+test("通常時間帯: しきい値未満の震源地あり続報でUNKNOWN保留を取り消す", () => {
+    resetWorld();
+    world.properties.NOTIFY_SCALE = "45";
+    const config = gas.loadConfig(properties);
+    const context = gas.getExecutionContext(config, properties);
+    const state = gas.createEmptyState();
+    const eventTime = "2026/11/23 12:00:00";
+    const firstSeen = Utilities.parseDate(
+        "2026/11/23 12:01:00",
+        "Asia/Tokyo",
+        "yyyy/MM/dd HH:mm:ss"
+    );
+
+    // 1回目: 通知条件以上の第1報（震源不明）は保留する
+    const firstTargets = gas.selectNotificationTargets(
+        [testEvent(eventTime, "", 45)],
+        state,
+        config,
+        firstSeen,
+        context
+    );
+
+    assert.equal(firstTargets.length, 0);
+    assert.ok(!!state.pendingUnknown[eventTime]);
+
+    // 2回目: 同じ発生時刻の震源地あり続報が通知条件未満で届く
+    const secondTargets = gas.selectNotificationTargets(
+        [testEvent(eventTime, "宮古島", 30)],
+        state,
+        config,
+        new Date(firstSeen.getTime() + 2 * 60 * 1000),
+        context
+    );
+
+    assert.equal(secondTargets.length, 0, "しきい値未満の続報は通知しない");
+    assert.equal(
+        state.pendingUnknown[eventTime],
+        undefined,
+        "震源地あり続報が来たらUNKNOWN保留を取り消す"
+    );
+
+    // 3回目: 保留期限を過ぎてもUNKNOWNとして通知しない
+    const laterTargets = gas.selectNotificationTargets(
+        [],
+        state,
+        config,
+        new Date(firstSeen.getTime() + 12 * 60 * 1000),
+        context
+    );
+
+    assert.equal(laterTargets.length, 0, "取り消したUNKNOWNを後から通知しない");
+    assert.equal(Object.keys(state.pendingUnknown).length, 0);
 });
 
 test("メッセージ: 震源不明はUNKNOWNと表示せず「調査中」にする", () => {

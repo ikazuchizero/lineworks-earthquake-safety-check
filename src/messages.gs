@@ -11,6 +11,8 @@ const ERROR_MESSAGES = {
     unknownHoldInvalid: "UNKNOWN_HYPOCENTER_HOLD_SECONDSは1以上で設定してください",
     quietHoursInvalid: "QUIET_HOURS_START/ENDは0〜23で設定してください",
     quietHoursSame: "QUIET_HOURS_STARTとQUIET_HOURS_ENDは別の値にしてください",
+    quietReleaseLeadInvalid:
+        "QUIET_RELEASE_LEAD_MINUTESは0以上、静穏時間の長さ未満で設定してください",
     maxNotificationAgeInvalid: "MAX_NOTIFICATION_AGE_HOURSは1以上で設定してください",
     logRetentionInvalid: "LOG_RETENTION_DAYSは1以上で設定してください",
     unknownHoldExceedsMaxAge:

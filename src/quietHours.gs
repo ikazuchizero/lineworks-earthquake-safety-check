@@ -50,14 +50,33 @@ function quietWindowFor(value, config) {
     };
 }
 
-function quietBatchHasEnded(batch, now) {
+// 静穏バッチを解放してよいか。終了時刻の quietReleaseLeadMinutes 分前から解放する。
+// 設定値が0の場合は終了時刻ちょうど（従来動作）。
+function quietBatchReleasable(batch, now, config) {
     if (!batch) {
         return false;
     }
 
     const end = parseTokyoTime(batch.windowEnd);
 
-    return !!end && end.getTime() <= now.getTime();
+    if (!end) {
+        return false;
+    }
+
+    const leadMinutes = quietReleaseLeadMinutes(config);
+
+    return end.getTime() - leadMinutes * 60 * 1000 <= now.getTime();
+}
+
+// 旧設定やテスト用の部分的なconfigでも、既定の15分で動くようにする
+function quietReleaseLeadMinutes(config) {
+    const value = config ? Number(config.quietReleaseLeadMinutes) : NaN;
+
+    if (isFinite(value) && value >= 0) {
+        return value;
+    }
+
+    return CONFIG.quietReleaseLeadMinutes;
 }
 
 // 同じ静穏時間帯では、震度が大きいもの、同震度なら後発を採用する

@@ -38,7 +38,11 @@ function resolveFormForNotification(context, state, target) {
     if (!form) {
         assertTemplateCanPublish(context.config);
 
-        const formName = buildFormName(target.hypocenterName, context.config);
+        const formName = buildFormName(
+            target.hypocenterName,
+            target.earthquakeTime,
+            context.config
+        );
         const usedFormIds = {};
         Object.keys(state.forms).forEach(function (key) {
             const saved = state.forms[key];
@@ -117,13 +121,20 @@ function assertTemplateCanPublish(config) {
     checkedTemplateId = config.formTemplateId;
 }
 
-// 地震ごとのフォーム名。震源地だけにして、Drive 上で見分けやすくする。
-// 同じ震源地の地震が起きると同名になるため、複製の再利用時は
-// 他の地震に割り当て済みのフォームを避ける（copyFormTemplate 側で判定）。
-function buildFormName(hypocenterName, config) {
+// 地震ごとのフォーム名。震源地と地震発生時刻を含め、Drive 上で見分けやすくする。
+// 発生時刻は実行時刻ではなく地震情報の値から作るため、同じ地震の再実行では
+// 同じ名前になり、コピー後の状態保存に失敗しても同じフォームを再利用できる。
+// 同じ震源地の別の地震は発生時刻が違うため、別のフォームになる。
+function buildFormName(hypocenterName, earthquakeTime, config) {
     const prefix = (config && config.formTitlePrefix) || CONFIG.formTitlePrefix;
 
-    return prefix + " " + formatHypocenterForFormName(hypocenterName);
+    return (
+        prefix +
+        " " +
+        formatHypocenterForFormName(hypocenterName) +
+        " " +
+        formatEarthquakeTime(earthquakeTime)
+    );
 }
 
 function formatHypocenterForFormName(value) {
