@@ -4,20 +4,71 @@
 
 当日の初回構築は [ADMIN_HANDOVER.md](ADMIN_HANDOVER.md) を使う。この文書は、更新・一時停止・切り戻し・障害調査で必要な情報だけをまとめる。
 
-## 1. コード更新
+## 1. 既存GASのコード更新
+
+初回構築は [ADMIN_HANDOVER.md](ADMIN_HANDOVER.md) を使う。既に稼働中のGASへコードを反映する場合は、以下の順で1つずつ実行する。`git clone`・`clasp create-script`・初期プロパティ登録などの初回構築手順は、この更新手順に混ぜない。
+
+### 1.1 リポジトリと反映対象を確認
 
 Cloud Shellで実行する。
 
 ```bash
-cd ~/gas-repo
+test -d "$HOME/gas-repo" && echo "gas-repo: OK" || echo "gas-repo: MISSING"
+cd "$HOME/gas-repo"
+git branch --show-current
+git log -1 --oneline
+git status --short --untracked-files=no
+```
+
+- `MISSING` の場合は初回構築前の状態。この更新手順を進めず、[ADMIN_HANDOVER.md](ADMIN_HANDOVER.md) を確認する。
+- ブランチが `codex/deploy-operator-guide`、`git status --short --untracked-files=no` が空であることを確認する。`?? .clasp.json` は未追跡の設定ファイルであり、Gitへ追加しない。
+- `git status --short --untracked-files=no` に `src/setProperties.gs` だけが出た場合は、秘密値が残っている可能性がある。コミットせず、初回構築手順の `git checkout -- src/setProperties.gs` でテンプレートへ戻す。
+
+反映対象のコミットを取得し、記録した反映コミットと一致することを確認する。
+
+```bash
 git pull --ff-only
+git log -1 --oneline
+npm test
+```
+
+`npm test` が `47/47 passed` になることを確認する。失敗したら push しない。
+
+### 1.2 反映先のGASプロジェクトを確認
+
+`.clasp.json` が既存運用中のGASプロジェクトの `scriptId` を指していることを確認する。
+
+```bash
+grep '"scriptId"' .clasp.json
+grep '"rootDir"' .clasp.json
+```
+
+表示された `scriptId` を、既存GASのURL `https://script.google.com/d/<scriptId>/edit` の `<scriptId>` と照合する。`rootDir` は `src` であることを確認する。scriptIdはこの文書やチャットへ記録しない。一致しない、または `.clasp.json` が無い場合は push しない。初回構築で別プロジェクトを作らないため、scriptIdを推測して書き換えない。
+
+### 1.3 GASへpush
+
+```bash
 npx --yes @google/clasp push -f
 ```
 
-コード更新後に設定やトリガー間隔を変えた場合だけ、GASエディタで次を実行する。
+`clasp push` はローカルの内容でGAS側を置き換える。`-f` はリモートの `appsscript.json` も強制的に上書きする。
 
-1. `setupTriggers`
-2. `setupCheck`
+### 1.4 GASエディタで実行
+
+push後、GASエディタで次の順に実行する。
+
+1. `setupTriggers` … 今回の変更で既定の確認間隔が10分から15分になったため、既存トリガーを15分間隔へ作り直す
+2. `setupCheck` … `triggers` を含めてすべて `OK`
+3. `runSelfTests` … `セルフテスト: すべて成功`
+4. `connectivityCheck` … 任意。通知テストが必要な場合だけ実行する
+
+通常のコード更新では `initializeNotificationBaseline` を実行しない。既存の通知済み状態を引き継ぐ。
+
+### 1.5 `setProperties.gs` の後片付け
+
+push 後に `setProperties.gs` がGASエディタへ再表示された場合は、`SETUP_VALUES` の秘密値（`CLIENT_SECRET`、`PRIVATE_KEY` など）が空であることを確認し、GASエディタから `setProperties.gs` だけを削除する。Git側のファイルは削除しない。
+
+更新時に `setAllProperties` を実行しない。既存のスクリプトプロパティを再登録する必要はなく、値を上書きする危険がある。
 
 `src/` は `appsscript.json` と `.gs` ファイルを含む29ファイルを対象にする。`.clasp.json` はスクリプトIDを含むためGitへ追加しない。
 
@@ -91,22 +142,16 @@ npx --yes @google/clasp push -f
 
 ## 6. 反映前後の確認
 
-反映前:
+反映前は 1.1〜1.2、反映後は 1.4 の順で確認する。Nodeテストは `47/47 passed` になることを確認する。
 
-```bash
-git branch --show-current
-git log -1 --oneline
-npm test
-```
+反映後の確認:
 
-Nodeテストは `46/46 passed` になることを確認する。
-
-反映後:
-
-1. `setupCheck`
-2. 設定変更がある場合は `setupTriggers`
-3. 必要に応じて `connectivityCheck`
-4. 1時間後に `ヘルスチェック` を確認
+| 時期 | 確認場所 | 期待 |
+|---|---|---|
+| 直後 | `setupCheck` | すべてOK（`triggers` を含む） |
+| 直後 | `runSelfTests` | すべて成功 |
+| 任意 | `connectivityCheck` | 通知テストが必要な場合だけ送信 |
+| 1時間後 | `ヘルスチェック` | 新しい記録が追加される |
 
 ## 7. 公式リファレンス
 

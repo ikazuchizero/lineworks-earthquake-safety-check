@@ -17,18 +17,25 @@
 Cloud Shell:
 
 ```bash
-cd ~/gas-repo
-git pull --ff-only
+test -d "$HOME/gas-repo" && echo "gas-repo: OK" || echo "gas-repo: MISSING"
+cd "$HOME/gas-repo"
 git branch --show-current
 git log -1 --oneline
+git status --short --untracked-files=no
+git pull --ff-only
 npm test
+grep '"scriptId"' .clasp.json
+grep '"rootDir"' .clasp.json
 ```
 
 確認:
 
+- `~/gas-repo` が存在する（`MISSING` なら初回構築。このチェックシートは使わない）
 - ブランチが `codex/deploy-operator-guide`
-- `npm test` が `46/46 passed`
+- `git status --short --untracked-files=no` が空。`?? .clasp.json` は未追跡の設定ファイルであり、Gitへ追加しない。`src/setProperties.gs` だけ変更されていたら `git checkout -- src/setProperties.gs` で戻す
+- `npm test` が `47/47 passed`
 - `src/` が29ファイル
+- `.clasp.json` の `scriptId` が、既存GASのURL `https://script.google.com/d/<scriptId>/edit` の値と一致する。`rootDir` は `src`。一致しなければ push しない
 - 本番の通知条件と変更内容を記録済み
 
 ## 3. GASへ反映
@@ -37,17 +44,20 @@ npm test
 npx --yes @google/clasp push -f
 ```
 
+`clasp push` はローカルの内容でGAS側を置き換える。`-f` はリモートの `appsscript.json` も強制的に上書きする。
+
 反映後、GASエディタで次の順に実行する。
 
-1. `setupCheck`
-2. `connectivityCheck`（通知テストが必要な場合）
-3. `runSelfTests`
-4. 設定変更がある場合は `setupTriggers`
-5. `setupCheck`
+1. `setupTriggers`（今回の既定間隔変更を反映）
+2. `setupCheck`（`triggers` を含めてすべてOK）
+3. `runSelfTests`（すべて成功）
+4. `connectivityCheck`（通知テストが必要な場合だけ）
+
+`setProperties.gs` がGASエディタへ再表示された場合は、`SETUP_VALUES` の秘密値が空であることを確認してGAS側から削除する。更新時に `setAllProperties` は実行しない。
 
 ## 4. ベースラインが必要な場合だけ
 
-通常のコード更新ではベースラインを実行しない。
+通常のコード更新ではベースラインを実行しない。今回の既定間隔変更を反映する場合も不要で、既存の通知済み状態をそのまま引き継ぐ。
 
 初回導入または状態を引き継がない新規環境で、現在APIが返す地震を通知済みにしたい場合だけ実行する。
 

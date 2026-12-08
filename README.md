@@ -37,6 +37,8 @@ GAS の `setPublished(true)` で回答者 URL を公開します。組織のポ�
 
 新規に GAS プロジェクトを作る場合は [docs/ADMIN_HANDOVER.md](docs/ADMIN_HANDOVER.md) の手順で 29 ファイルを一括反映できます（ブラウザのみで完結。PC へのインストール・ファイルのアップロードは不要）。既にエディタにコードがある場合は不要です。
 
+既に稼働中の GAS を更新する場合は [docs/DEPLOY_OPERATOR.md](docs/DEPLOY_OPERATOR.md) の「既存GASのコード更新」を使います。
+
 ### 1. スクリプトプロパティを設定
 
 GAS エディタの「プロジェクトの設定」→「スクリプト プロパティ」に設定します。
