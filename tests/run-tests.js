@@ -655,7 +655,7 @@ test("フォーム名: 震源地と発生時刻を決定的に含める", () => 
     const { config } = currentState();
 
     const named = gas.buildFormName("天草灘", "2026/12/06 12:34:56", config);
-    assert.equal(named, "安否確認 天草灘 2026/12/06 12:34:56");
+    assert.equal(named, "安否確認 天草灘 20261206-123456");
 
     // 同じ地震の再実行では、APIの文字列でも Date でも同じ名前になる
     const rerun = gas.buildFormName(
@@ -670,8 +670,27 @@ test("フォーム名: 震源地と発生時刻を決定的に含める", () => 
     assert.notEqual(other, named);
 
     const unknown = gas.buildFormName("UNKNOWN", "2026/12/06 12:34:56", config);
-    assert.equal(unknown, "安否確認 震源不明 2026/12/06 12:34:56");
+    assert.equal(unknown, "安否確認 震源不明 20261206-123456");
     assert.equal(unknown.indexOf("UNKNOWN"), -1);
+});
+
+test("フォーム名: Driveで使えない文字を含まず時刻はyyyyMMdd-HHmmss形式になる", () => {
+    resetWorld();
+    const { config } = currentState();
+
+    const named = gas.buildFormName("天草灘", "2026/11/23 07:49:00", config);
+    assert.equal(named.indexOf("/"), -1);
+    assert.equal(named.indexOf(":"), -1);
+    assert.equal(named.split(" ").length, 3);
+    assert.ok(named.indexOf("天草灘") !== -1);
+    assert.ok(named.indexOf("20261123-074900") !== -1);
+
+    // 解釈できない時刻でも、Drive で使えない文字は残さない
+    const broken = gas.buildFormName("天草灘", "2026/11/23 07:49:00 ごろ", config);
+    assert.equal(broken.indexOf("/"), -1);
+    assert.equal(broken.indexOf(":"), -1);
+    assert.ok(broken.indexOf("天草灘") !== -1);
+    assert.ok(broken.indexOf("2026-11-23-07-49-00") !== -1);
 });
 
 test("フォーム名: 過去の同じ震源地のフォームを再利用しない", () => {

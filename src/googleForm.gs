@@ -125,6 +125,8 @@ function assertTemplateCanPublish(config) {
 // 発生時刻は実行時刻ではなく地震情報の値から作るため、同じ地震の再実行では
 // 同じ名前になり、コピー後の状態保存に失敗しても同じフォームを再利用できる。
 // 同じ震源地の別の地震は発生時刻が違うため、別のフォームになる。
+// Drive のファイル名に使えない "/" と ":" を含めないよう yyyyMMdd-HHmmss で整形する。
+// メッセージ本文用の formatEarthquakeTime とは形式が違うので分けている。
 function buildFormName(hypocenterName, earthquakeTime, config) {
     const prefix = (config && config.formTitlePrefix) || CONFIG.formTitlePrefix;
 
@@ -133,8 +135,21 @@ function buildFormName(hypocenterName, earthquakeTime, config) {
         " " +
         formatHypocenterForFormName(hypocenterName) +
         " " +
-        formatEarthquakeTime(earthquakeTime)
+        formatEarthquakeTimeForFormName(earthquakeTime)
     );
+}
+
+function formatEarthquakeTimeForFormName(value) {
+    const date = parseTokyoTime(value);
+
+    if (!date) {
+        // 解釈できない場合も Drive で使えない文字は残さない
+        return String(value === null || value === undefined ? "" : value)
+            .replace(/[\/:]/g, "-")
+            .replace(/\s/g, "-");
+    }
+
+    return Utilities.formatDate(date, "Asia/Tokyo", "yyyyMMdd-HHmmss");
 }
 
 function formatHypocenterForFormName(value) {
