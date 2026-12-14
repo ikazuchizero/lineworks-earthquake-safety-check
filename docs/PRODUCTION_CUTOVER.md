@@ -33,7 +33,7 @@ grep '"rootDir"' .clasp.json
 - `~/gas-repo` が存在する（`MISSING` なら初回構築。このチェックシートは使わない）
 - ブランチが `codex/deploy-operator-guide`
 - `git status --short --untracked-files=no` が空。`?? .clasp.json` は未追跡の設定ファイルであり、Gitへ追加しない。`src/setProperties.gs` だけ変更されていたら `git checkout -- src/setProperties.gs` で戻す
-- `npm test` が `48/48 passed`
+- `npm test` が `49/49 passed`
 - `src/` が29ファイル
 - `.clasp.json` の `scriptId` が、既存GASのURL `https://script.google.com/d/<scriptId>/edit` の値と一致する。`rootDir` は `src`。一致しなければ push しない
 - 本番の通知条件と変更内容を記録済み
