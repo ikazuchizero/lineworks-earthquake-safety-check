@@ -721,19 +721,19 @@ test("フォーム名: 過去の同じ震源地のフォームを再利用しな
     assert.equal(state.forms[eventTime].formName, world.copiedFormNames[0]);
 });
 
-test("フォーム名: コピーしたフォームのタイトルも地震ごとの名前にする", () => {
+test("フォーム名: コピーしたフォームのタイトルは震源地だけで日時を含めない", () => {
     resetWorld();
     const eventTime = daytimeEventTime();
     world.earthquakeResponse = [testEvent(eventTime, "東京湾", 45)];
 
     gas.checkAndNotifyEarthquake();
 
-    const { config } = currentState();
-    const expected = gas.buildFormName("東京湾", eventTime, config);
-
     assert.equal(world.copiedFormNames.length, 1);
-    assert.equal(world.formTitles["copy-1"], expected);
-    assert.ok(/^安否確認 東京湾 \d{8}-\d{6}$/.test(world.formTitles["copy-1"]));
+    assert.equal(world.formTitles["copy-1"], "安否確認 東京湾");
+    assert.equal(/\d{8}-\d{6}/.test(world.formTitles["copy-1"]), false);
+
+    // Drive のファイル名は従来どおり発生時刻を含み、同名フォームの再利用に使える
+    assert.ok(/^安否確認 東京湾 \d{8}-\d{6}$/.test(world.copiedFormNames[0]));
 });
 
 test("コピー直後に中断しても、同じ名前のフォームを再利用する", () => {

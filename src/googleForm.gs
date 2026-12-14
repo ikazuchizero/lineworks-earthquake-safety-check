@@ -68,10 +68,10 @@ function resolveFormForNotification(context, state, target) {
 
         form = FormApp.openById(record.formId);
 
-        // Drive のファイル名だけでなく、フォーム内のタイトルも地震ごとの名前にする。
+        // ファイル名は発生時刻まで含めるが、回答者が見るタイトルは震源地だけにする。
         // タイトル変更に失敗しても通知は止めず、フォーム名で識別できる状態を保つ。
         try {
-            form.setTitle(formName);
+            form.setTitle(buildFormTitle(target.hypocenterName, context.config));
         } catch (e) {
             console.warn("フォームのタイトルを変更できませんでした: " + e.message);
         }
@@ -145,6 +145,14 @@ function buildFormName(hypocenterName, earthquakeTime, config) {
         " " +
         formatEarthquakeTimeForFormName(earthquakeTime)
     );
+}
+
+// 回答者が見るフォーム内タイトル。ファイル名と違い、発生時刻は含めない。
+// 同じ震源地の複数の地震を見分ける必要は回答者にないため、震源地だけを示す。
+function buildFormTitle(hypocenterName, config) {
+    const prefix = (config && config.formTitlePrefix) || CONFIG.formTitlePrefix;
+
+    return prefix + " " + formatHypocenterForFormName(hypocenterName);
 }
 
 function formatEarthquakeTimeForFormName(value) {
