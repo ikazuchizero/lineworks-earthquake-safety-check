@@ -106,6 +106,7 @@ const world = {
     failFormIds: new Set(),
     failFormOnceIds: new Set(),
     copiedFormNames: [],
+    formTitles: {},
     sentMessages: [],
     sentRooms: [],
     requestedUrls: [],
@@ -283,6 +284,11 @@ function makeForm(id) {
     return {
         supportsAdvancedResponderPermissions: () => true,
         collectsEmail: () => false,
+        setTitle(title) {
+            state.title = title;
+            world.forms[id] = state;
+            world.formTitles[id] = title;
+        },
         isPublished: () => !!state.published,
         setPublished(value) {
             state.published = value;
@@ -432,6 +438,7 @@ function resetWorld() {
     world.failFormIds = new Set();
     world.failFormOnceIds = new Set();
     world.copiedFormNames = [];
+    world.formTitles = {};
     world.sentMessages = [];
     world.sentRooms = [];
     world.requestedUrls = [];
@@ -712,6 +719,21 @@ test("フォーム名: 過去の同じ震源地のフォームを再利用しな
     const { state } = currentState();
     assert.notEqual(state.forms[eventTime].formId, "old-form");
     assert.equal(state.forms[eventTime].formName, world.copiedFormNames[0]);
+});
+
+test("フォーム名: コピーしたフォームのタイトルも地震ごとの名前にする", () => {
+    resetWorld();
+    const eventTime = daytimeEventTime();
+    world.earthquakeResponse = [testEvent(eventTime, "東京湾", 45)];
+
+    gas.checkAndNotifyEarthquake();
+
+    const { config } = currentState();
+    const expected = gas.buildFormName("東京湾", eventTime, config);
+
+    assert.equal(world.copiedFormNames.length, 1);
+    assert.equal(world.formTitles["copy-1"], expected);
+    assert.ok(/^安否確認 東京湾 \d{8}-\d{6}$/.test(world.formTitles["copy-1"]));
 });
 
 test("コピー直後に中断しても、同じ名前のフォームを再利用する", () => {

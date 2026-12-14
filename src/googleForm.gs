@@ -67,6 +67,14 @@ function resolveFormForNotification(context, state, target) {
         saveState(context, state);
 
         form = FormApp.openById(record.formId);
+
+        // Drive のファイル名だけでなく、フォーム内のタイトルも地震ごとの名前にする。
+        // タイトル変更に失敗しても通知は止めず、フォーム名で識別できる状態を保つ。
+        try {
+            form.setTitle(formName);
+        } catch (e) {
+            console.warn("フォームのタイトルを変更できませんでした: " + e.message);
+        }
     }
 
     if (!form.supportsAdvancedResponderPermissions()) {
